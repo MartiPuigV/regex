@@ -1,6 +1,10 @@
 #include <stdio.h>
 #include <stdlib.h>
 
+#define LIBME_DLL_IMPLEMENTATION
+
+#include "libme_dll.h"
+
 typedef unsigned char u8;
 
 typedef struct NodeT {
@@ -24,21 +28,15 @@ const char END = '\255';
 
 constexpr u8 MAX_NODES = 255;
 
-static Node* nodes[MAX_NODES];
-static u8 node_count = 0;
+static DLL* nodes;
 
 /* ----- Functions ----- */
 
 Node* init_node(char c) {
-    if (node_count == MAX_NODES) {
-        printf("[ERR]  -.- Max nodes reached\n");
-        return nullptr;
-    }
-
     Node* node = malloc(sizeof(Node));
     node->left = node->right = nullptr;
     node->c = c;
-    nodes[ node_count++ ] = node;
+    dll_push(nodes, (void*)node);
     return node;
 }
 
@@ -91,7 +89,7 @@ Frag* patch_stack(Frag* stack[], u8 elements, bool final) {
     for (u8 i = 1; i < elements; ++i) {
         front->left = stack[i]->back;
         front = stack[i]->front;
-        if (final) free(stack[i]); // The Frag
+        if (final) free(stack[i]); // The Frag object
     }
 
     if (final) {
@@ -242,7 +240,7 @@ void debug_node(const Node* node) {
     }
 }
 
-bool match(const Node* graph, const char* string) {
+bool match_slow(const Node* graph, const char* string) {
     if (graph == NULL) return false;
     if (graph->c == END) return *string == '\0';
 
@@ -257,20 +255,94 @@ bool match(const Node* graph, const char* string) {
 
     if (gc == BLANK || gc == c || gc == ANY || in_range) {
         if (gc == BLANK) --string; // Don't consume
-        return match(graph->left, string) || match(graph->right, string);
+        return match_slow(graph->left, string) || match_slow(graph->right, string);
+    }
+
+    return false;
+}
+
+void set_push(DLL* dll, Node* node) {
+    if ( dll_indexof(dll, (void*)node) == -1 ) {
+        dll_push(dll, (void*)node);
+    }
+}
+
+int validate_char(Node* node, char c) {
+    // Returns 0 if no char consumed
+    // 1 if char consumed
+    // -1 if no match
+
+    if (node->c == c || node->c == ANY) return 1;
+    if (node->c == RANGE && node->lbound <= c && c <= node->rbound) return 1;
+    if (node->c == BLANK) return 0;
+
+    return -1;
+}
+
+void _match_step(DLL* set, Node* entry, char c) {
+    dll_remove(set, entry);
+
+    if (entry->left) {
+        int status = validate_char(entry->left, c);
+        if (status == 1) set_push(set, entry->left);
+        if (status == 0) _match_step(set, entry->left, c);
+    }
+
+    if (entry->right) {
+        int status = validate_char(entry->right, c);
+        if (status == 1) set_push(set, entry->right);
+        if (status == 0) _match_step(set, entry->right, c);
+    }
+}
+
+bool reaches_end(Node* entry) {
+    if (entry->left) {
+        if (entry->left->c == END) return true;
+        if (entry->left->c == BLANK && reaches_end(entry->left)) return true;
+    }
+
+    if (entry->right) {
+        if (entry->right->c == END) return true;
+        if (entry->right->c == BLANK && reaches_end(entry->right)) return true;
+    }
+
+    return false;
+}
+
+bool match(Node* graph, const char* string) {
+    DLL* set = dll_init(match_pointer);
+    dll_push(set, (void*)graph);
+    DLLNode* node;
+
+    while (*string) {
+        char c = *string++;
+
+        node = set->back;
+        while (node) {
+            DLLNode* next = node->next;
+            _match_step(set, (Node*)node->value, c);
+            node = next;
+        }
+    }
+
+    node = set->back;
+    while (node) {
+        if ( reaches_end((Node*)node->value) ) return true;
+        node = node->next;
     }
 
     return false;
 }
 
 int main(int argc, char** argv) {
+    nodes = dll_init(match_pointer);
+
     const char* regex = "a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?aaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
     Frag* graph = parse_regex(regex);
 
     printf("match: %d\n", match(graph->back, "aaaaaaaaaaaaaaaaaaaaaaaaaaaaa"));
 
-    while (node_count) free(nodes[ node_count-- ]);
-    free(*nodes);
+    dll_free(nodes, true);
 
     free(graph);
 
