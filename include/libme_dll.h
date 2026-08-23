@@ -17,6 +17,7 @@ typedef struct DLLNodeT {
 
 typedef struct {
     size_t nodes;
+    bool free_value;
 
     bool (*match)(void* const, void* const);
 
@@ -39,11 +40,13 @@ bool match_pointer(void* const a, void* const b) {
 
 // Write your own _match_struct functions for your datatype
 
-DLL* dll_init(bool (*match)(void* const, void* const));
+DLL* dll_init(bool (*match)(void* const, void* const), bool free_value);
 
-void dll_clear(DLL* dll, bool free_value);
+static void __remove_node(DLLNode* node);
 
-void dll_free(DLL* dll, bool free_value);
+void dll_clear(DLL* dll);
+
+void dll_free(DLL* dll);
 
 void* dll_pop(DLL* dll);
 
@@ -66,8 +69,6 @@ void dll_merge(DLL* left, DLL* right);
 int dll_indexof(DLL* dll, void* value);
 
 size_t dll_countof(DLL* dll, void* value);
-
-void __remove_node(DLLNode* node);
 
 void dll_remove(DLL* dll, void* value);
 
@@ -106,7 +107,7 @@ void* hashmap_pop_value(HashMap* map);
 
 #ifdef LIBME_DLL_IMPLEMENTATION
 
-DLL* dll_init(bool (*match)(void* const, void* const)) {
+DLL* dll_init(bool (*match)(void* const, void* const), bool free_value) {
     // Allocates memory for a new DLL object
     // You must specify the size of the datatype
     // as well as an equality verifying function
@@ -114,6 +115,7 @@ DLL* dll_init(bool (*match)(void* const, void* const)) {
     DLL* dll = malloc(sizeof(DLL));
 
     dll->nodes = 0;
+    dll->free_value = free_value;
     dll->match = match;
     dll->front = NULL;
     dll->back = NULL;
@@ -121,7 +123,16 @@ DLL* dll_init(bool (*match)(void* const, void* const)) {
     return dll;
 }
 
-void dll_clear(DLL* dll, bool free_value) {
+static void __remove_node(DLLNode* node) {
+    // Internal function, user should not call this
+
+    if (node == NULL) return;
+    if (node->prev) node->prev->next = node->next;
+    if (node->next) node->next->prev = node->prev;
+    free(node);
+}
+
+void dll_clear(DLL* dll) {
     // Clears all of the nodes in the DLL
 
     if (!dll->nodes) return;
@@ -131,17 +142,17 @@ void dll_clear(DLL* dll, bool free_value) {
     while (back) {
         DLLNode* buffer = back;
         back = back->next;
-        if (free_value) free(buffer->value);
+        if (dll->free_value) free(buffer->value);
         free(buffer);
     }
 
     dll->nodes = 0;
 }
 
-void dll_free(DLL* dll, bool free_value) {
+void dll_free(DLL* dll) {
     // Call this after you're done with your DLL
 
-    dll_clear(dll, free_value);
+    dll_clear(dll);
     free(dll);
 }
 
@@ -322,14 +333,6 @@ size_t dll_countof(DLL* dll, void* value) {
     return count;
 }
 
-void __remove_node(DLLNode* node) {
-    // Internal function, user should not call this
-
-    if (node == NULL) return;
-    if (node->prev) node->prev->next = node->next;
-    if (node->next) node->next->prev = node->prev;
-    free(node);
-}
 
 void dll_remove(DLL* dll, void* value) {
     // Remove the first occurence of a node with a given value
@@ -374,7 +377,7 @@ void dll_reverse(DLL* dll) {
 DLL* dll_copy(DLL* dll)  {
     // Generates a fresh new copy of a given DLL and returns it
 
-    DLL* copy = dll_init(dll->match);
+    DLL* copy = dll_init(dll->match, dll->free_value);
     copy->nodes = dll->nodes;
     DLLNode* node = dll->front;
 
@@ -408,8 +411,8 @@ HashMap* hashmap_init(
 
     HashMap* map = malloc(sizeof(HashMap));
 
-    map->keys = dll_init(match_keys);
-    map->values = dll_init(match_values);
+    map->keys = dll_init(match_keys, false);
+    map->values = dll_init(match_values, false);
 
     return map;
 }
@@ -417,16 +420,16 @@ HashMap* hashmap_init(
 void hashmap_clear(HashMap* map) {
     // Clears all key-value pairs
 
-    dll_clear(map->keys, false);
-    dll_clear(map->values, false);
+    dll_clear(map->keys);
+    dll_clear(map->values);
 }
 
 void hashmap_free(HashMap* map) {
     // Nullifies the map :shock:
     // Doesn't free any DLL values
 
-    dll_free(map->keys, false);
-    dll_free(map->values, false);
+    dll_free(map->keys);
+    dll_free(map->values);
 
     free(map);
 }
