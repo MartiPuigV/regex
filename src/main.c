@@ -1,18 +1,26 @@
 #include <stdio.h>
 #include <stdlib.h>
 
-int main(int argc, char** argv) {
+#include "libme_regex.h"
+
+int main(int argc, const char** argv) {
+    if (argc < 3) {
+        printf("Usage: ./bin [regex] [string]\n");
+        exit(1);
+    }
+
     nodes = dll_init(match_pointer, true);
 
-    const char* regex = "abc()[0-9]";
+    const char* regex = argv[1];
     Frag* graph = parse_regex(regex);
 
-    if (!graph) {
-        printf("[ERR]  -.- Failed to parse graph\n");
+    if (match(graph, argv[2])) {
+        printf("There was a match\n");
     } else {
-        printf("match: %d\n", match(graph, "abc"));
-        free(graph);
+        printf("There was no match\n");
     }
+
+    free(graph);
 
     dll_free(nodes);
 
