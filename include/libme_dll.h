@@ -25,11 +25,6 @@ typedef struct {
     DLLNode* back;
 } DLL;
 
-typedef struct {
-    DLL* keys;
-    DLL* values;
-} HashMap;
-
 bool _match_int(void* const a, void* const b) {
     return *(int*)a == *(int*)b;
 }
@@ -79,31 +74,6 @@ void* dll_peek(DLL* dll, size_t index);
 void dll_reverse(DLL* dll);
 
 DLL* dll_copy(DLL* dll);
-
-HashMap* hashmap_init(
-    bool (*match_keys)(void* const, void* const),
-    bool (*match_values)(void* const, void* const)
-);
-
-void hashmap_clear(HashMap* map);
-
-void hashmap_free(HashMap* map);
-
-bool hashmap_contains_key(HashMap* map, void* key);
-
-bool hashmap_contains_value(HashMap* map, void* value);
-
-bool hashmap_set(HashMap* map, void* key, void* value);
-
-void* hashmap_lookup(HashMap* map, void* key);
-
-bool hashmap_erase(HashMap* map, void* key);
-
-bool hashmap_is_empty(HashMap* map);
-
-void* hashmap_pop_key(HashMap* map);
-
-void* hashmap_pop_value(HashMap* map);
 
 #ifdef LIBME_DLL_IMPLEMENTATION
 
@@ -401,114 +371,6 @@ bool dll_set_index(DLL* dll, size_t index, void* value) {
     node->value = value;
 
     return true;
-}
-
-HashMap* hashmap_init(
-    bool (*match_keys)(void* const, void* const),
-    bool (*match_values)(void* const, void* const)
-) {
-    // Returns a new HashMap, given the key and values comparison functions
-
-    HashMap* map = malloc(sizeof(HashMap));
-
-    map->keys = dll_init(match_keys, false);
-    map->values = dll_init(match_values, false);
-
-    return map;
-}
-
-void hashmap_clear(HashMap* map) {
-    // Clears all key-value pairs
-
-    dll_clear(map->keys);
-    dll_clear(map->values);
-}
-
-void hashmap_free(HashMap* map) {
-    // Nullifies the map :shock:
-    // Doesn't free any DLL values
-
-    dll_free(map->keys);
-    dll_free(map->values);
-
-    free(map);
-}
-
-bool hashmap_contains_key(HashMap* map, void* key) {
-    return dll_indexof(map->keys, key) != -1;
-}
-
-bool hashmap_contains_value(HashMap* map, void* value) {
-    return dll_indexof(map->values, value) != -1;
-}
-
-bool hashmap_set(HashMap* map, void* key, void* value) {
-    // Adds a key-value pair to the map
-    // Returns wether the key was overwritten
-    // (aka already existed in the map)
-
-    int index = dll_indexof(map->keys, key);
-
-    if (index != -1) {
-        dll_set_index(map->values, index, value);
-
-        return true;
-    } else {
-        dll_push(map->keys, key);
-        dll_push(map->values, value);
-
-        return false;
-    }
-}
-
-void* hashmap_lookup(HashMap* map, void* key) {
-    // Returns the value associated with the key
-    // If the key does not exist, returns a null pointer
-
-    int index = dll_indexof(map->keys, key);
-
-    if (index == -1) return nullptr;
-
-    return dll_peek(map->values, index);
-}
-
-bool hashmap_erase(HashMap* map, void* key) {
-    // Erases a key along with its value
-    // Returns wether it succeeded
-    // (aka the key existed)
-
-    int index = dll_indexof(map->keys, key);
-
-    if (index == -1) return false;
-
-    dll_erase(map->keys, index);
-    dll_erase(map->values, index);
-
-    return true;
-}
-
-bool hashmap_is_empty(HashMap* map) {
-    return map->keys->nodes == 0;
-}
-
-void* hashmap_pop_key(HashMap* map) {
-    // Removes last key and returns it
-    // Return nullptr on empty
-    // Use with _pop_value to iterate over pairs
-
-    if (hashmap_is_empty(map)) return nullptr;
-
-    return dll_pop(map->keys);
-}
-
-void* hashmap_pop_value(HashMap* map) {
-    // Removes last value and returns it
-    // Return nullptr on empty
-    // Use with _pop_key to iterate over pairs
-
-    if (hashmap_is_empty(map)) return nullptr;
-
-    return dll_pop(map->values);
 }
 
 #endif // LIBME_DLL_IMPLEMENTATION

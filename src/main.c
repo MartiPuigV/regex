@@ -1,7 +1,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 
-#include "libme_regex.h"
+#include "regex.h"
 
 int main(int argc, const char** argv) {
     if (argc < 3) {

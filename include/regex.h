@@ -16,6 +16,7 @@ typedef struct NodeT {
     // For ranges
     char lbound;
     char rbound;
+    unsigned long gen;
 } Node;
 
 typedef struct {
@@ -39,8 +40,10 @@ Node* init_node(char c) {
     // Use this as it adds the node to the global 'nodes' DLL
 
     Node* node = malloc(sizeof(Node));
-    node->left = node->right = nullptr;
     node->c = c;
+    node->lbound = node->rbound = 0;
+    node->left = node->right = nullptr;
+    node->gen = -1;
     dll_push(nodes, (void*)node);
 
     return node;
@@ -49,7 +52,7 @@ Node* init_node(char c) {
 Frag* parse_range(const char* begin) {
     // Parses the segment of the regex just after '['
     // Eg. "(a|A)[0-9]+"
-    //           ^....
+    //            ^...
 
     Node* base = init_node(BLANK);
     Node* front = base;
@@ -69,6 +72,12 @@ Frag* parse_range(const char* begin) {
         }
 
         rbound = *begin++;
+
+        if (rbound < lbound) { // Sort bounds in order
+            char c = rbound;
+            rbound = lbound;
+            lbound = c;
+        }
 
         node = init_node(RANGE);
         node->lbound = lbound;
@@ -117,12 +126,13 @@ Frag* patch_stack(Frag* stack[], u8 elements, bool final) {
         frag->back = init_node(BEGIN);
         frag->back->left = back;
     } else frag->back = back;
+
     frag->front = front;
 
     return frag;
 }
 
-Frag* parse_regex(const char* regex) {
+Frag* __parse_regex(const char* regex, bool final) {
     Frag* stack[MAX_FRAGS];
     u8 i = 0;
 
@@ -140,7 +150,28 @@ Frag* parse_regex(const char* regex) {
 
         if (escape) {
             escape = false;
-            goto literal;
+
+            switch(c) {
+                case 'a': // a.lphanumerical
+                    frag = __parse_regex("[a-zA-Z0-9]", false);
+                    break;
+                case 'U': // U.PPERCASE
+                    frag = parse_range("A-Z]");
+                    break;
+                case 'l': // l.owercase
+                    frag = parse_range("a-z]");
+                    break;
+                case 'n': // n.umerical
+                    frag = parse_range("0-9]");
+                    break;
+
+                default:
+                    goto literal;
+            }
+
+            if (frag == NULL) printf("NULL frag\n");
+
+            goto cleanup;
         }
 
         switch (c) {
@@ -163,11 +194,11 @@ Frag* parse_regex(const char* regex) {
                 continue;
 
             case '(':
-                frag = parse_regex(regex);
+                frag = __parse_regex(regex, false);
                 if (frag == NULL) printf("[WARN] -.- Sub-regex returned null frag\n");
-                u8 nests = 1;
+                size_t nests = 1;
 
-                while (nests) { // No one has 256 levels of nesting, come on
+                while (nests) {
                     char chr = *regex++;
                     if (chr == '(') ++nests;
                     if (chr == ')') --nests;
@@ -205,7 +236,7 @@ Frag* parse_regex(const char* regex) {
                 POP(stack, i, frag);
                 blank->left = frag->back;
                 blank->right = init_node(BLANK);
-                frag->back->right = frag->back;
+                frag->front->right = frag->back;
                 frag->back = blank;
                 frag->front->left = blank->right;
                 frag->front = frag->front->left;
@@ -222,6 +253,8 @@ Frag* parse_regex(const char* regex) {
                 frag->back = init_node(c);
                 frag->front = frag->back;
         } // switch
+
+        cleanup:
 
         if (or) {
             or = false;
@@ -240,7 +273,11 @@ Frag* parse_regex(const char* regex) {
         if (frag != NULL) PUSH(stack, i, frag);
     } // while
 
-    return patch_stack(stack, i, true);
+    return patch_stack(stack, i, final);
+}
+
+Frag* parse_regex(const char* regex) {
+    return __parse_regex(regex, true);
 }
 
 void debug_node(const Node* node) {
@@ -303,21 +340,25 @@ int validate_char(Node* node, char c) {
     return -1;
 }
 
-void _match_step(DLL* set, Node* entry, char c) {
+void _match_step(DLL* set, Node* entry, char c, unsigned long gen) {
     // Does the epsilon closure thing on the set
+
+    if (entry->gen == gen) return;
+
+    entry->gen = gen;
 
     dll_remove(set, entry);
 
     if (entry->left) {
         int status = validate_char(entry->left, c);
         if (status == 1) set_push(set, entry->left);
-        if (status == 0) _match_step(set, entry->left, c);
+        if (status == 0) _match_step(set, entry->left, c, gen);
     }
 
     if (entry->right) {
         int status = validate_char(entry->right, c);
         if (status == 1) set_push(set, entry->right);
-        if (status == 0) _match_step(set, entry->right, c);
+        if (status == 0) _match_step(set, entry->right, c, gen);
     }
 }
 
@@ -346,27 +387,33 @@ bool match(Frag* graph, const char* string) {
     DLL* set = dll_init(match_pointer, false);
     Node* begin = graph->back;
     dll_push(set, (void*)begin);
+
     DLLNode* node;
+    static unsigned long gen = 0;
+    // No need to reset internal gen counter of every node
 
     while (*string) {
         char c = *string++;
-
         node = set->back;
+
         while (node) {
             DLLNode* next = node->next;
-            _match_step(set, (Node*)node->value, c);
+            _match_step(set, (Node*)node->value, c, gen);
             node = next;
         }
+
+        ++gen;
     }
 
     bool answer = false;
-
     node = set->back;
+
     while (node) {
         if ( reaches_end((Node*)node->value) ) {
             answer = true;
             break;
         };
+
         node = node->next;
     }
 
